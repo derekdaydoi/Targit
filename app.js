@@ -16,12 +16,12 @@ const REMIND = [[null, 'Không nhắc'], [0, 'Đúng giờ'], [5, 'Trước 5 ph
 const VIEWS = [
   { id: 'tong-quan', label: 'Tổng quan', icon: 'chart' },
   { id: 'hom-nay', label: 'Hôm nay', icon: 'sun' },
-  { id: 'hop-thu', label: 'Hộp thư', icon: 'inbox' },
+  { id: 'ghi-nhanh', label: 'Ghi nhanh', icon: 'pen' },
   { id: 'du-an', label: 'Dự án', icon: 'folder' },
   { id: 'lich', label: 'Lịch', icon: 'calendar' },
   { id: 'da-xong', label: 'Đã xong', icon: 'done' },
 ];
-const PHONE_NAV = ['hom-nay', 'hop-thu', 'du-an', 'lich', 'tong-quan'];
+const PHONE_NAV = ['hom-nay', 'ghi-nhanh', 'du-an', 'lich', 'tong-quan'];
 const WD = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
 const WDS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 
@@ -58,7 +58,7 @@ const ICON = {
   chevR: '<path d="M9 6l6 6-6 6"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
-  inbox: '<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 2h6l1-2h5"/>',
+  pen: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
   folder: '<path d="M3 6h7l2 2h9v11H3z"/>',
   calendar: '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
   chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
@@ -266,7 +266,7 @@ function rowHtml(t, ctx = {}) {
   return `<li class="row${done ? ' done' : ''}${ui.selId === t.id ? ' sel' : ''}" data-id="${t.id}" ${list ? `data-drop-row data-list="${list}"` : ''}>
 <button class="check${done ? ' on' : ''}" data-act="toggle" data-id="${t.id}" aria-label="${done ? 'Bỏ đánh dấu xong' : 'Đánh dấu xong'}: ${esc(t.title)}" aria-pressed="${done}"><span>${done ? `<span style="color:#fff;display:grid">${icon('check', 14)}</span>` : ''}</span></button>
 <button class="row-main" data-act="open" data-id="${t.id}" data-key="row-${t.id}" ${list ? 'aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"' : ''}><span class="row-title">${esc(t.title)}</span>${meta ? `<span class="row-meta">${meta}</span>` : ''}</button>
-${move}${handle}<span class="dot${p ? '' : ' none'}" ${p ? `style="background:${colorVar(p.color)}" title="${esc(p.name)}"` : 'title="Hộp thư"'}></span></li>`;
+${move}${handle}<span class="dot${p ? '' : ' none'}" ${p ? `style="background:${colorVar(p.color)}" title="${esc(p.name)}"` : 'title="Không dự án"'}></span></li>`;
 }
 function listHtml(tasks, ctx = {}) {
   if (!tasks.length) return '';
@@ -319,8 +319,8 @@ function viewToday() {
 function viewInbox() {
   const items = alive().filter((t) => !isDone(t) && !t.projectId && !t.due).sort(byOrder);
   const body = loadingNow() ? skeletonHtml() : items.length ? listHtml(items, { list: 'inbox', drag: true, inbox: true })
-    : emptyHtml('Hộp thư trống', 'Ghi nhanh mọi ý tưởng vào đây, xếp vào dự án sau.');
-  return headHtml(`Chưa có dự án và chưa có hạn · ${items.length}`, 'Hộp thư') + quickHtml('inbox', 'Ghi nhanh một việc') + body;
+    : emptyHtml('Chưa có việc ghi nhanh', 'Việc chợt nghĩ ra cứ ghi vào đây, sau đó xếp vào dự án hoặc đặt hạn.');
+  return headHtml(`Chưa có dự án và chưa có hạn · ${items.length}`, 'Ghi nhanh') + quickHtml('inbox', 'Ghi nhanh một việc') + body;
 }
 
 function projStats(p) {
@@ -335,12 +335,12 @@ function projSideHtml() {
     const meta = (s.open ? `${s.open} việc${s.late ? ` · <span class="late">${s.late} quá hạn</span>` : ''}` : 'Chưa có việc') + (p.end ? ` · đến ${dm(p.end)}` : '');
     return `<li><a class="proj-item" href="#/du-an/${p.id}" data-drop-project="${p.id}" ${ui.projectId === p.id ? 'aria-current="true"' : ''}><span class="dot" style="background:${colorVar(p.color)}"></span><span style="min-width:0"><span class="nm">${esc(p.name)}</span><span class="mt">${meta}</span></span></a></li>`;
   }).join('');
-  const inboxN = alive().filter((t) => !isDone(t) && !t.projectId).length;
+  const inboxN = alive().filter((t) => !isDone(t) && !t.projectId && !t.due).length;
   const labels = {};
   for (const t of alive()) if (!isDone(t)) for (const l of t.labels) labels[l] = (labels[l] || 0) + 1;
   const lab = Object.entries(labels).sort((a, b) => b[1] - a[1]).slice(0, 12);
   return `<div class="proj-side"><div class="side-head"><h1 class="title">Dự án</h1><button class="icon-btn outline" data-act="proj-new" aria-label="Thêm dự án">${icon('plus', 18)}</button></div>
-<ul>${items}<li><a class="proj-item" href="#/hop-thu" data-drop-project=""><span class="dot none"></span><span><span class="nm">Hộp thư</span><span class="mt">${inboxN} việc chưa xếp</span></span></a></li></ul>
+<ul>${items}<li><a class="proj-item" href="#/ghi-nhanh" data-drop-project=""><span class="dot none"></span><span><span class="nm">Ghi nhanh</span><span class="mt">${inboxN} việc chưa xếp</span></span></a></li></ul>
 ${list.length ? '' : '<p class="caption">Chưa có dự án. Bấm + để tạo dự án đầu tiên.</p>'}
 ${lab.length ? `<div style="border-top:1px solid var(--border-subtle);padding-top:var(--space-4);display:flex;flex-direction:column;gap:8px"><span class="caption">Nhãn</span><div class="chips">${lab.map(([l, n]) => `<button class="chip" style="border:0" data-act="filter-label" data-label="${esc(l)}">${esc(l)} · ${n}</button>`).join('')}</div></div>` : ''}</div>`;
 }
@@ -562,7 +562,7 @@ function viewDashboard() {
 <div class="cols" role="img" aria-label="Số việc đến hạn: ${next.map((d, i) => `${dm(d)} ${loadV[i]}`).join(', ')}">${next.map((d, i) => `<div title="${dm(d)}: ${loadV[i]} việc"><span class="n" style="visibility:${i === peak && loadV[i] ? 'visible' : 'hidden'}">${loadV[i]}</span><div class="b${i === 0 ? ' today' : ''}${loadV[i] ? '' : ' zero'}" style="height:${Math.round(loadV[i] / lmax * 120)}px"></div><span class="d${i === 0 ? ' today' : ''}">${i === 0 ? 'Nay' : WDS[parseYmd(d).getDay()]}</span><span class="d">${parseYmd(d).getDate()}</span></div>`).join('')}</div></section>`;
 
   const rows = projects().map((p) => ({ name: p.name, c: colorVar(p.color), done: D.done.filter((t) => t.projectId === p.id && localDay(t.completedAt) >= D.from30).length, open: D.open.filter((t) => t.projectId === p.id).length }));
-  rows.push({ name: 'Hộp thư (chưa xếp)', c: 'var(--border-strong)', done: D.done.filter((t) => !t.projectId && localDay(t.completedAt) >= D.from30).length, open: inbox });
+  rows.push({ name: 'Không dự án', c: 'var(--border-strong)', done: D.done.filter((t) => !t.projectId && localDay(t.completedAt) >= D.from30).length, open: inbox });
   const prow = rows.filter((r) => r.done + r.open > 0).sort((a, b) => (b.done + b.open) - (a.done + a.open)).slice(0, 8);
   const pmax = Math.max(1, ...prow.map((r) => r.done + r.open));
   const proj = `<section class="card"><div><h2>Tiến độ theo dự án</h2><p class="sub-t">Xong trong 30 ngày và còn mở</p></div>${prow.length ? `<div class="pbars">${prow.map((r) => `<div class="pbar"><div class="top"><span><span class="dot" style="margin:0;width:8px;height:8px;background:${r.c}"></span>${esc(r.name)}</span><span>${r.done} xong · ${r.open} mở</span></div><div class="track" role="img" aria-label="${esc(r.name)}: ${r.done} xong, ${r.open} còn mở" style="width:${(r.done + r.open) / pmax * 100}%">${r.done ? `<i style="flex:${r.done} 1 0;background:${r.c}"></i>` : ''}${r.open ? `<i style="flex:${r.open} 1 0;background:var(--surface-tertiary)"></i>` : ''}</div></div>`).join('')}</div>` : '<p class="caption">Chưa có dữ liệu. Thêm việc để thấy biểu đồ.</p>'}</section>`;
@@ -618,7 +618,7 @@ function detailHtml(t) {
 <label class="lbl" for="d-due">Hạn</label><div class="pair"><input class="field" type="date" id="d-due" data-field="due" data-key="d-due" value="${t.due || ''}"><input class="field" type="time" data-field="time" data-key="d-time" aria-label="Giờ" value="${t.time || ''}" ${t.due ? '' : 'disabled'}></div>
 <label class="lbl" for="d-remind">Nhắc</label><select class="field" id="d-remind" data-field="remind" data-key="d-remind" ${t.time ? '' : 'disabled'}>${REMIND.map(([v, l]) => `<option value="${v ?? ''}" ${t.remind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
 <span class="lbl">Ưu tiên</span>${seg('priority', [['low', '↓ Thấp'], ['normal', 'Thường'], ['high', '↑ Cao']], t.priority)}
-<label class="lbl" for="d-proj">Dự án</label><div class="with-dot"><span class="dot${p ? '' : ' none'}" ${p ? `style="background:${colorVar(p.color)}"` : ''}></span><select class="field" id="d-proj" data-field="projectId" data-key="d-proj"><option value="">Hộp thư (không dự án)</option>${projects().map((x) => `<option value="${x.id}" ${x.id === t.projectId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="__new">+ Dự án mới…</option></select></div>
+<label class="lbl" for="d-proj">Dự án</label><div class="with-dot"><span class="dot${p ? '' : ' none'}" ${p ? `style="background:${colorVar(p.color)}"` : ''}></span><select class="field" id="d-proj" data-field="projectId" data-key="d-proj"><option value="">Không dự án</option>${projects().map((x) => `<option value="${x.id}" ${x.id === t.projectId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="__new">+ Dự án mới…</option></select></div>
 <span class="lbl">Trạng thái</span>${seg('status', [['todo', 'Cần làm'], ['doing', 'Đang làm'], ['done', 'Xong']], t.status)}
 <span class="lbl">Nhãn</span><div class="chips" style="align-items:center">${t.labels.map((l) => `<span class="chip">${esc(l)}<button data-act="label-del" data-label="${esc(l)}" aria-label="Bỏ nhãn ${esc(l)}">${icon('close', 12)}</button></span>`).join('')}<input class="label-input" data-act="label-add" data-key="d-label" placeholder="+ Nhãn" aria-label="Thêm nhãn, Enter để lưu" enterkeyhint="done"></div>
 </div>
@@ -648,7 +648,7 @@ function render() {
   let html = '';
   if (loadError) html += `<div class="notice error" role="alert"><b>${loadError}</b><span>Bản hỏng đã được cất riêng. Việc của bạn chưa bị xoá.</span><div class="acts"><button class="btn small" data-act="reload">Thử tải lại</button><button class="btn small ghost" data-act="import">Nhập file sao lưu</button><button class="btn small ghost" data-act="dismiss-error">Bắt đầu với dữ liệu trống</button></div></div>`;
   if (ui.search.trim()) html += viewSearch();
-  else html += ({ 'tong-quan': viewDashboard, 'hom-nay': viewToday, 'hop-thu': viewInbox, 'du-an': viewProjects, lich: viewCalendar, 'da-xong': viewDone }[ui.view] || viewToday)();
+  else html += ({ 'tong-quan': viewDashboard, 'hom-nay': viewToday, 'ghi-nhanh': viewInbox, 'du-an': viewProjects, lich: viewCalendar, 'da-xong': viewDone }[ui.view] || viewToday)();
   main.innerHTML = html;
   $$('[data-phone-only]', main).forEach((el) => { el.hidden = !isPhone(); });
 
@@ -686,7 +686,8 @@ function render() {
 function route() {
   const h = location.hash.replace(/^#\/?/, '');
   if (h.includes('access_token=') || h.includes('error_description=')) return;
-  const [view, id] = h.split('/');
+  const [raw, id] = h.split('/');
+  const view = raw === 'hop-thu' ? 'ghi-nhanh' : raw;
   ui.view = VIEWS.some((v) => v.id === view) ? view : 'hom-nay';
   ui.projectId = ui.view === 'du-an' && id ? id : (ui.view === 'du-an' ? ui.projectId : ui.projectId);
   if (ui.view === 'du-an' && !id && !isTwoCol()) ui.projectId = null;
@@ -740,7 +741,7 @@ function projectDialog(p, after) {
 }
 async function deleteProject(p) {
   const n = alive().filter((t) => t.projectId === p.id).length;
-  const ok = await confirmDialog({ title: `Xoá dự án “${esc(p.name)}”?`, body: n ? `${n} việc trong dự án sẽ chuyển về Hộp thư, không bị xoá.` : 'Dự án đang trống.', ok: 'Xoá dự án', danger: true });
+  const ok = await confirmDialog({ title: `Xoá dự án “${esc(p.name)}”?`, body: n ? `${n} việc trong dự án vẫn được giữ lại, chỉ không còn thuộc dự án nào.` : 'Dự án đang trống.', ok: 'Xoá dự án', danger: true });
   if (!ok) return;
   p.deletedAt = nowIso(); touch(p);
   for (const t of db.tasks) if (t.projectId === p.id) { t.projectId = null; touch(t); }
@@ -787,7 +788,7 @@ ${ui.installEvt ? '<button class="item" role="menuitem" data-act="install">Cài 
 function taskMenu(id, anchor) {
   const t = taskById(id); if (!t) return;
   openMenu(`<button class="item" role="menuitem" data-act="dup" data-id="${id}">Nhân bản</button>
-${t.projectId || t.due ? `<button class="item" role="menuitem" data-act="to-inbox" data-id="${id}">Chuyển về Hộp thư</button>` : ''}
+${t.projectId || t.due ? `<button class="item" role="menuitem" data-act="to-inbox" data-id="${id}">Chuyển về Ghi nhanh</button>` : ''}
 <button class="item danger" role="menuitem" data-act="del" data-id="${id}">Xoá việc</button>`, anchor);
 }
 
@@ -1254,7 +1255,7 @@ function endDrag(e, cancel) {
     if (t.due !== day) { t.due = day; touch(t); commit(); toast(`Đã dời “${t.title}” sang ${dm(day)}`); }
   } else if (d.target.type === 'proj') {
     const pid = d.target.el.dataset.dropProject || null;
-    if (t.projectId !== pid) { t.projectId = pid; touch(t); commit(); const p = projById(pid); toast(p ? `Đã chuyển sang ${p.name}` : 'Đã chuyển về Hộp thư'); }
+    if (t.projectId !== pid) { t.projectId = pid; touch(t); commit(); const p = projById(pid); toast(p ? `Đã chuyển sang ${p.name}` : 'Đã bỏ khỏi dự án'); }
   }
 }
 let swallow = false;
@@ -1288,7 +1289,7 @@ document.addEventListener('click', async (e) => {
     case 'sub-del': { const task = taskById(ui.selId); task.subtasks = task.subtasks.filter((x) => x.id !== a.dataset.sub); touch(task); commit(); break; }
     case 'task-menu': e.stopPropagation(); if (!menu.hidden && menuCtx === a) closeMenu(); else taskMenu(id, a); break;
     case 'dup': { closeMenu(); const c = sanitizeTask({ ...t, id: uid(), title: t.title + ' (bản sao)', status: t.status === 'done' ? 'todo' : t.status, completedAt: null, order: t.order + 0.5, createdAt: nowIso(), deletedAt: null, subtasks: t.subtasks.map((s) => ({ ...s, id: uid() })) }); db.tasks.push(c); touch(c); ui.selId = c.id; commit(); toast('Đã nhân bản'); break; }
-    case 'to-inbox': closeMenu(); t.projectId = null; t.due = null; t.time = null; t.remind = null; touch(t); commit(); toast('Đã chuyển về Hộp thư'); break;
+    case 'to-inbox': closeMenu(); t.projectId = null; t.due = null; t.time = null; t.remind = null; touch(t); commit(); toast('Đã chuyển về Ghi nhanh'); break;
     case 'del': closeMenu(); removeTask(id); break;
     case 'proj-new': projectDialog(null); break;
     case 'proj-menu': {

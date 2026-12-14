@@ -7,7 +7,7 @@ Quản lý việc cá nhân, gọn và tối giản. Chạy trên trình duyệt
 ## Tính năng
 
 - **Hôm nay**: việc quá hạn, việc hôm nay, việc đang làm, tiến độ trong ngày.
-- **Hộp thư**: ghi nhanh, xếp vào dự án sau.
+- **Ghi nhanh**: việc chợt nghĩ ra, chưa có dự án và chưa có hạn; xếp vào dự án hoặc đặt hạn sau.
 - **Dự án**: màu riêng, ngày bắt đầu và kết thúc (thanh thời gian so với việc đã xong), lọc theo trạng thái, nhãn, ưu tiên; kéo thả để sắp xếp.
 - **Lịch**: xem tháng hoặc tuần; kéo việc sang ngày khác để đổi hạn.
 - **Đã xong**: nhóm theo ngày, bỏ đánh dấu, biểu đồ 7 ngày.
@@ -24,7 +24,7 @@ Quản lý việc cá nhân, gọn và tối giản. Chạy trên trình duyệt
 |---|---|
 | `N` | Thêm việc |
 | `/` | Tìm việc |
-| `1`–`6` | Tổng quan, Hôm nay, Hộp thư, Dự án, Lịch, Đã xong |
+| `1`–`6` | Tổng quan, Hôm nay, Ghi nhanh, Dự án, Lịch, Đã xong |
 | `Alt` + `↑` / `↓` | Đổi thứ tự việc đang chọn |
 | `Esc` | Đóng chi tiết, menu, tìm kiếm |
 
