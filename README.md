@@ -8,14 +8,12 @@ Quản lý việc cá nhân, gọn và tối giản. Chạy trên trình duyệt
 
 - **Hôm nay**: việc quá hạn, việc hôm nay, việc đang làm, tiến độ trong ngày.
 - **Hộp thư**: ghi nhanh, xếp vào dự án sau.
-- **Dự án**: màu riêng, lọc theo trạng thái, nhãn, ưu tiên; kéo thả để sắp xếp.
+- **Dự án**: màu riêng, ngày bắt đầu và kết thúc (thanh thời gian so với việc đã xong), lọc theo trạng thái, nhãn, ưu tiên; kéo thả để sắp xếp.
 - **Lịch**: xem tháng hoặc tuần; kéo việc sang ngày khác để đổi hạn.
 - **Đã xong**: nhóm theo ngày, bỏ đánh dấu, biểu đồ 7 ngày.
 - **Tổng quan**: việc đang mở, quá hạn, xong trong 7 ngày, tỉ lệ xong đúng hạn, biểu đồ xu hướng, tải việc 7 ngày tới, tiến độ dự án, lưới 12 tuần, phân bổ ưu tiên.
-- **Thêm nhanh** bằng một dòng: `Gọi khách mai 9h #Công việc @gấp !cao`
-  - Ngày: `hôm nay`, `mai`, `mốt`, `t2`…`t7`, `cn`, `15/12`
-  - Giờ: `9h`, `9h30`, `14:30`
-  - `#Dự án`, `@nhãn`, `!cao` / `!thấp`
+- **Thêm việc** ở mọi tab: mở khung chi tiết để điền tên, hạn, giờ, nhắc, ưu tiên, dự án, nhãn. Đóng khi chưa có tên thì không lưu gì.
+- **Thêm nhanh**: gõ tên rồi Enter, việc nhận sẵn ngày hoặc dự án của tab đang mở.
 - **Nhắc việc** trong app, kèm thông báo của trình duyệt nếu được cho phép (khi app đang mở).
 - **Xuất / Nhập JSON** (gộp vào hoặc thay toàn bộ).
 - **Đồng bộ giữa các máy** (tuỳ chọn): tài khoản bằng email và mật khẩu, có quên mật khẩu.

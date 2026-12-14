@@ -112,6 +112,8 @@ function sanitizeProject(p) {
   return {
     id: cleanId(p.id) || uid(), name,
     color: COLORS.includes(p.color) ? p.color : 'c1',
+    start: cleanDate(p.start),
+    end: cleanDate(p.end) && (!cleanDate(p.start) || p.end >= p.start) ? p.end : null,
     order: Number.isFinite(p.order) ? p.order : 0,
     createdAt: cleanIso(p.createdAt) || nowIso(),
     updatedAt: cleanIso(p.updatedAt) || nowIso(),
@@ -147,7 +149,7 @@ function save() {
 function touch(rec) { rec.updatedAt = nowIso(); db.meta.dirty[rec.id] = rec.updatedAt; }
 function commit() { save(); render(); scheduleSync(); }
 
-const alive = () => db.tasks.filter((t) => !t.deletedAt);
+const alive = () => db.tasks.filter((t) => !t.deletedAt && t.title);
 const projects = () => db.projects.filter((p) => !p.deletedAt).sort((a, b) => a.order - b.order || a.createdAt.localeCompare(b.createdAt));
 const projById = (id) => db.projects.find((p) => p.id === id && !p.deletedAt) || null;
 const taskById = (id) => db.tasks.find((t) => t.id === id) || null;
@@ -167,52 +169,6 @@ const ui = {
   installEvt: null,
 };
 
-/* ------------------------------------------------------------------ quick add parser */
-function parseQuick(raw, defaults = {}) {
-  const out = { title: '', due: defaults.due || null, time: null, projectId: defaults.projectId || null, newProject: null, labels: [], priority: null };
-  let s = ' ' + String(raw || '').replace(/\s+/g, ' ').trim() + ' ';
-  // project: #Name (longest existing name wins, else one word = new project)
-  const hashAt = s.indexOf(' #');
-  if (hashAt >= 0) {
-    const rest = s.slice(hashAt + 2);
-    const nrest = norm(rest);
-    const match = projects().map((p) => p.name).sort((a, b) => b.length - a.length)
-      .find((n) => nrest.startsWith(norm(n)) && /^(\s|$)/.test(rest.slice(n.length)));
-    if (match) {
-      out.projectId = projects().find((p) => p.name === match).id;
-      s = s.slice(0, hashAt) + ' ' + rest.slice(match.length);
-    } else {
-      const m = rest.match(/^([^\s@!#]+)/);
-      if (m) { out.newProject = m[1]; out.projectId = null; s = s.slice(0, hashAt) + ' ' + rest.slice(m[1].length); }
-    }
-  }
-  s = s.replace(/\s@([^\s@#!]+)(?=\s)/gu, (m0, l) => { out.labels.push(l.toLowerCase()); return ' '; });
-  s = s.replace(/\s!(cao|gấp|gap|high|thấp|thap|low|thường|thuong)(?=\s)/giu, (m0, p) => {
-    const v = norm(p); out.priority = ['cao', 'gap', 'high'].includes(v) ? 'high' : ['thap', 'low'].includes(v) ? 'low' : 'normal'; return ' ';
-  });
-  const today = new Date();
-  const take = (re, fn) => { const m = s.match(re); if (m) { const r = fn(m); if (r !== false) s = s.replace(m[0], ' '); } };
-  take(/\s(\d{1,2}):(\d{2})(?=\s)/u, (m) => { const h = +m[1], mi = +m[2]; if (h > 23 || mi > 59) return false; out.time = `${pad(h)}:${pad(mi)}`; });
-  if (!out.time) take(/\s(\d{1,2})(?:h|g|giờ)(\d{2})?(?=\s)/iu, (m) => { const h = +m[1], mi = +(m[2] || 0); if (h > 23 || mi > 59) return false; out.time = `${pad(h)}:${pad(mi)}`; });
-  take(/\s(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?=\s)/u, (m) => {
-    const d = +m[1], mo = +m[2]; let y = m[3] ? +m[3] : today.getFullYear(); if (y < 100) y += 2000;
-    const dt = new Date(y, mo - 1, d); if (dt.getMonth() !== mo - 1) return false;
-    if (!m[3] && ymd(dt) < todayStr()) dt.setFullYear(y + 1);
-    out.due = ymd(dt);
-  });
-  take(/\s(hôm nay|hnay)(?=\s)/iu, () => { out.due = todayStr(); });
-  take(/\s(ngày mai|mai)(?=\s)/iu, () => { out.due = ymd(addDays(today, 1)); });
-  take(/\s(ngày kia|ngày mốt|mốt)(?=\s)/iu, () => { out.due = ymd(addDays(today, 2)); });
-  take(/\s(thứ\s?([2-7])|t([2-7])|chủ nhật|cn)(?=\s)/iu, (m) => {
-    const n = m[2] || m[3]; const target = n ? (+n - 1) % 7 : 0; // T2 -> 1 ... T7 -> 6, CN -> 0
-    let diff = (target - today.getDay() + 7) % 7;
-    out.due = ymd(addDays(today, diff));
-  });
-  if (out.time && !out.due) out.due = todayStr();
-  out.title = s.replace(/\s+/g, ' ').trim() || String(raw || '').trim();
-  return out;
-}
-
 function dueLabel(due, time) {
   if (!due) return '';
   const d = dayDiff(todayStr(), due);
@@ -220,19 +176,30 @@ function dueLabel(due, time) {
   return time ? `${base} ${time}` : base;
 }
 
-function createFromQuick(text, defaults = {}) {
-  const p = parseQuick(text, defaults);
-  if (!p.title) return null;
-  let projectId = p.projectId;
-  if (p.newProject) projectId = makeProject(p.newProject).id;
+function createTask(title, defaults = {}) {
   const now = nowIso();
   const t = sanitizeTask({
-    id: uid(), title: p.title, due: p.due, time: p.time, remind: p.time ? 15 : null,
-    priority: p.priority || 'normal', projectId, labels: p.labels, subtasks: [],
+    id: uid(), title: title || 'x', due: defaults.due || null, projectId: defaults.projectId || null,
     status: defaults.status || 'todo', order: nextOrder(), createdAt: now, updatedAt: now,
   });
+  if (!title) { t.title = ''; db.tasks.push(t); return t; } // draft: not saved to the server until it has a name
   db.tasks.push(t); touch(t);
   return t;
+}
+function addDefaults(extra = {}) {
+  const d = ui.view === 'du-an' && ui.projectId ? { projectId: ui.projectId } : ui.view === 'lich' ? { due: ui.calDay } : ui.view === 'hom-nay' ? { due: todayStr() } : {};
+  return { ...d, ...extra };
+}
+function newTask(defaults) {
+  const t = createTask('', defaults);
+  openTask(t.id);
+}
+function dropDraft(id) {
+  const t = id && taskById(id);
+  if (!t || t.title) return;
+  db.tasks = db.tasks.filter((x) => x !== t);
+  delete db.meta.dirty[t.id];
+  save();
 }
 function makeProject(name, color) {
   const list = projects();
@@ -346,14 +313,14 @@ function viewToday() {
       + sectionHtml('Đang làm', doing, { list: 'doing', drag: true })
       + sectionHtml('Đã xong hôm nay', doneToday, {});
   }
-  return headHtml(`${longDate(t0)} · ${open} việc đang mở`, 'Hôm nay', prog) + quickHtml('today', isPhone() ? 'Thêm nhanh, ví dụ: Họp 9h mai' : 'Thêm nhanh: Gọi khách 9h #Công việc @gấp !cao') + body;
+  return headHtml(`${longDate(t0)} · ${open} việc đang mở`, 'Hôm nay', prog) + quickHtml('today', 'Thêm nhanh việc cho hôm nay') + body;
 }
 
 function viewInbox() {
   const items = alive().filter((t) => !isDone(t) && !t.projectId && !t.due).sort(byOrder);
   const body = loadingNow() ? skeletonHtml() : items.length ? listHtml(items, { list: 'inbox', drag: true, inbox: true })
     : emptyHtml('Hộp thư trống', 'Ghi nhanh mọi ý tưởng vào đây, xếp vào dự án sau.');
-  return headHtml(`Chưa có dự án và chưa có hạn · ${items.length}`, 'Hộp thư') + quickHtml('inbox', 'Ghi nhanh một việc, Enter để thêm') + body;
+  return headHtml(`Chưa có dự án và chưa có hạn · ${items.length}`, 'Hộp thư') + quickHtml('inbox', 'Ghi nhanh một việc') + body;
 }
 
 function projStats(p) {
@@ -365,7 +332,7 @@ function projSideHtml() {
   const list = projects();
   const items = list.map((p) => {
     const s = projStats(p);
-    const meta = s.open ? `${s.open} việc${s.late ? ` · <span class="late">${s.late} quá hạn</span>` : ''}` : 'Chưa có việc';
+    const meta = (s.open ? `${s.open} việc${s.late ? ` · <span class="late">${s.late} quá hạn</span>` : ''}` : 'Chưa có việc') + (p.end ? ` · đến ${dm(p.end)}` : '');
     return `<li><a class="proj-item" href="#/du-an/${p.id}" data-drop-project="${p.id}" ${ui.projectId === p.id ? 'aria-current="true"' : ''}><span class="dot" style="background:${colorVar(p.color)}"></span><span style="min-width:0"><span class="nm">${esc(p.name)}</span><span class="mt">${meta}</span></span></a></li>`;
   }).join('');
   const inboxN = alive().filter((t) => !isDone(t) && !t.projectId).length;
@@ -374,7 +341,7 @@ function projSideHtml() {
   const lab = Object.entries(labels).sort((a, b) => b[1] - a[1]).slice(0, 12);
   return `<div class="proj-side"><div class="side-head"><h1 class="title">Dự án</h1><button class="icon-btn outline" data-act="proj-new" aria-label="Thêm dự án">${icon('plus', 18)}</button></div>
 <ul>${items}<li><a class="proj-item" href="#/hop-thu" data-drop-project=""><span class="dot none"></span><span><span class="nm">Hộp thư</span><span class="mt">${inboxN} việc chưa xếp</span></span></a></li></ul>
-${list.length ? '' : '<p class="caption">Chưa có dự án. Bấm + để tạo, hoặc gõ #tên khi thêm việc.</p>'}
+${list.length ? '' : '<p class="caption">Chưa có dự án. Bấm + để tạo dự án đầu tiên.</p>'}
 ${lab.length ? `<div style="border-top:1px solid var(--border-subtle);padding-top:var(--space-4);display:flex;flex-direction:column;gap:8px"><span class="caption">Nhãn</span><div class="chips">${lab.map(([l, n]) => `<button class="chip" style="border:0" data-act="filter-label" data-label="${esc(l)}">${esc(l)} · ${n}</button>`).join('')}</div></div>` : ''}</div>`;
 }
 function projDetailHtml(p) {
@@ -399,11 +366,28 @@ function projDetailHtml(p) {
   if (!body) body = emptyHtml(ts.length || ui.projLabel || ui.projPrio ? 'Không có việc nào khớp bộ lọc' : 'Dự án chưa có việc', ui.projLabel || ui.projPrio ? 'Bỏ bớt bộ lọc để thấy thêm.' : 'Thêm việc đầu tiên ở ô bên trên.');
   const back = isTwoCol() ? '' : `<a class="back" href="#/du-an">${icon('chevL', 20)}Dự án</a>`;
   return `<div style="display:flex;flex-direction:column;gap:var(--space-5);min-width:0">${back}
-<div class="page-head"><div><div style="display:flex;align-items:center;gap:12px"><span class="dot" style="width:12px;height:12px;margin:0;background:${colorVar(p.color)}"></span><h2 style="font:var(--type-h2);letter-spacing:-.025em;overflow-wrap:anywhere">${esc(p.name)}</h2></div><p class="subtitle">${ts.length} việc đang mở · ${doneN} đã xong</p></div>
+<div class="page-head"><div><div style="display:flex;align-items:center;gap:12px"><span class="dot" style="width:12px;height:12px;margin:0;background:${colorVar(p.color)}"></span><h2 style="font:var(--type-h2);letter-spacing:-.025em;overflow-wrap:anywhere">${esc(p.name)}</h2></div><p class="subtitle">${ts.length} việc đang mở · ${doneN} đã xong</p>${projRangeHtml(p, ts.length, doneN)}</div>
 <div style="display:flex;gap:8px"><button class="icon-btn outline" style="width:56px;height:56px" data-act="proj-menu" data-id="${p.id}" aria-label="Sửa hoặc xoá dự án">${icon('more', 20)}</button><button class="btn primary desk-only" data-act="add">${icon('plus', 18)}Thêm việc</button></div></div>
 ${quickHtml('project', `Thêm việc vào ${p.name}`)}
 <div class="toolbar"><div class="subtabs" role="tablist" aria-label="Lọc theo trạng thái">${tabs}</div>${filters}</div>
 ${manual ? '' : '<p class="caption">Kéo thả chỉ dùng khi sắp xếp thủ công.</p>'}${body}</div>`;
+}
+function projRangeHtml(p, open, done) {
+  if (!p.start && !p.end) return '';
+  const t0 = todayStr();
+  const range = p.start && p.end ? `${dm(p.start)} – ${dm(p.end)}` : p.start ? `Từ ${dm(p.start)}` : `Đến ${dm(p.end)}`;
+  let state = '';
+  if (p.start && t0 < p.start) state = `bắt đầu sau ${dayDiff(t0, p.start)} ngày`;
+  else if (p.end && t0 > p.end) state = open ? `<span class="late">trễ ${dayDiff(p.end, t0)} ngày, còn ${open} việc</span>` : '<span class="ok">đã kết thúc</span>';
+  else if (p.end) state = dayDiff(t0, p.end) === 0 ? 'kết thúc hôm nay' : `còn ${dayDiff(t0, p.end)} ngày`;
+  let bars = '';
+  if (p.start && p.end) {
+    const total = dayDiff(p.start, p.end) + 1;
+    const gone = Math.min(total, Math.max(0, dayDiff(p.start, t0) + 1));
+    const tp = gone / total, wp = open + done ? done / (open + done) : 0;
+    bars = `<div class="range-bars"><span class="caption">Thời gian ${Math.round(tp * 100)}%</span><div class="bar" role="img" aria-label="Đã qua ${gone} trên ${total} ngày"><i style="background:#111111;transform:scaleX(${tp})"></i></div><span class="caption">Việc xong ${Math.round(wp * 100)}%</span><div class="bar" role="img" aria-label="${done} trên ${open + done} việc đã xong"><i style="transform:scaleX(${wp})"></i></div></div>`;
+  }
+  return `<p class="subtitle">${icon('calendar', 14, 'style="vertical-align:-2px;margin-right:4px"')}${range}${state ? ' · ' + state : ''}</p>${bars}`;
 }
 function viewProjects() {
   const list = projects();
@@ -412,7 +396,7 @@ function viewProjects() {
   if (isTwoCol()) {
     const cur = p || list[0];
     if (cur) ui.projectId = cur.id;
-    return `<div class="proj-layout">${projSideHtml()}${cur ? projDetailHtml(cur) : emptyHtml('Chưa có dự án nào', 'Tạo dự án để gom việc theo mục tiêu.', '<button class="btn" data-act="proj-new">Tạo dự án</button>')}</div>`;
+    return `<div class="proj-layout">${projSideHtml()}${cur ? projDetailHtml(cur) : emptyHtml('Chưa có dự án nào', 'Tạo dự án để gom việc theo mục tiêu.', '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center"><button class="btn" data-act="proj-new">Tạo dự án</button><button class="btn primary" data-act="add">Thêm việc</button></div>')}</div>`;
   }
   return p ? projDetailHtml(p) : projSideHtml();
 }
@@ -483,7 +467,7 @@ function viewDone() {
     const segs = per[i].map((t) => { const p = projById(t.projectId); return p ? colorVar(p.color) : 'var(--border-strong)'; });
     return `<div title="${dm(d)}: ${per[i].length} việc"><div style="display:flex;flex-direction:column;gap:2px;width:100%;max-width:32px;height:${Math.round(per[i].length / max * 110)}px">${segs.map((c) => `<i style="flex:1;border-radius:3px;background:${c}"></i>`).join('')}</div>${per[i].length ? '' : '<div class="b zero"></div>'}<span class="d${d === t0 ? ' today' : ''}">${d === t0 ? 'Nay' : WDS[parseYmd(d).getDay()]}</span></div>`;
   }).join('')}</div></div>`;
-  return `<div class="page-head"><div><h1 class="title">Đã xong</h1><p class="subtitle">${done.length} việc đã xong. Bỏ đánh dấu để làm lại.</p></div>${done.length ? '<button class="btn danger" data-act="clear-done">Xoá việc đã xong</button>' : ''}</div>
+  return `<div class="page-head"><div><h1 class="title">Đã xong</h1><p class="subtitle">${done.length} việc đã xong. Bỏ đánh dấu để làm lại.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap">${done.length ? '<button class="btn danger" data-act="clear-done">Xoá việc đã xong</button>' : ''}<button class="btn primary desk-only" data-act="add">${icon('plus', 18)}Thêm việc</button></div></div>
 <div class="grid-2" style="align-items:start"><div style="display:flex;flex-direction:column;gap:var(--space-6);min-width:0">${body}</div>${chart}</div>`;
 }
 
@@ -494,7 +478,7 @@ function viewSearch() {
     return norm([t.title, t.notes, t.labels.join(' '), t.subtasks.map((s) => s.title).join(' '), p ? p.name : ''].join(' ')).includes(q);
   }).sort((a, b) => Number(isDone(a)) - Number(isDone(b)) || (a.due || '9999').localeCompare(b.due || '9999') || byOrder(a, b));
   const body = hits.length ? listHtml(hits, {}) : emptyHtml('Không tìm thấy việc nào', `Không có việc nào khớp “${esc(ui.search.trim())}”. Thử từ khoá ngắn hơn.`);
-  return headHtml(`${hits.length} kết quả`, `Tìm “${esc(ui.search.trim())}”`, '', false) + body;
+  return headHtml(`${hits.length} kết quả`, `Tìm “${esc(ui.search.trim())}”`, '') + body;
 }
 
 /* ------------------------------------------------------------------ dashboard */
@@ -629,7 +613,7 @@ function detailHtml(t) {
 <button class="icon-btn" data-act="close" aria-label="Đóng chi tiết">${isPhone() ? icon('chevL') : icon('close', 20)}</button>
 <div style="display:flex;align-items:center;gap:4px"><span class="caption">Đã lưu tự động</span><button class="icon-btn" data-act="task-menu" data-id="${t.id}" aria-label="Thêm thao tác">${icon('more', 20)}</button></div></div>
 <div class="detail-title"><button class="check${done ? ' on' : ''}" data-act="toggle" data-id="${t.id}" aria-pressed="${done}" aria-label="${done ? 'Bỏ đánh dấu xong' : 'Đánh dấu xong'}"><span>${done ? `<span style="color:#fff;display:grid">${icon('check', 14)}</span>` : ''}</span></button>
-<textarea rows="1" data-field="title" data-key="d-title" aria-label="Tiêu đề">${esc(t.title)}</textarea></div>
+<textarea rows="1" data-field="title" data-key="d-title" aria-label="Tên việc" placeholder="Tên việc">${esc(t.title)}</textarea></div>
 <div class="form-grid">
 <label class="lbl" for="d-due">Hạn</label><div class="pair"><input class="field" type="date" id="d-due" data-field="due" data-key="d-due" value="${t.due || ''}"><input class="field" type="time" data-field="time" data-key="d-time" aria-label="Giờ" value="${t.time || ''}" ${t.due ? '' : 'disabled'}></div>
 <label class="lbl" for="d-remind">Nhắc</label><select class="field" id="d-remind" data-field="remind" data-key="d-remind" ${t.time ? '' : 'disabled'}>${REMIND.map(([v, l]) => `<option value="${v ?? ''}" ${t.remind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
@@ -733,47 +717,23 @@ function confirmDialog({ title, body, ok, danger }) {
     dlg.addEventListener('close', () => { if (!answered) resolve(false); }, { once: true });
   });
 }
-function chipsFor(p) {
-  const c = [];
-  if (p.due) c.push(`<span class="chip">${icon('calendar', 14)}${esc(dueLabel(p.due, p.time))}</span>`);
-  const pr = p.projectId ? projById(p.projectId) : null;
-  if (pr) c.push(`<span class="chip"><span class="dot" style="margin:0;width:8px;height:8px;background:${colorVar(pr.color)}"></span>${esc(pr.name)}</span>`);
-  if (p.newProject) c.push(`<span class="chip">Dự án mới: ${esc(p.newProject)}</span>`);
-  for (const l of p.labels) c.push(`<span class="chip">@${esc(l)}</span>`);
-  if (p.priority && p.priority !== 'normal') c.push(`<span class="chip">${PRIO[p.priority]}</span>`);
-  return c.join('');
-}
-function addDialog(defaults = {}) {
-  openDialog(`<form class="dlg"><div style="display:flex;align-items:center;justify-content:space-between"><h2>Thêm việc</h2><button type="button" class="icon-btn" data-close aria-label="Đóng" style="margin-right:-12px">${icon('close', 20)}</button></div>
-<input class="field" name="q" autofocus autocomplete="off" aria-label="Nội dung việc" placeholder="Gọi khách mai 9h #Công việc @gấp !cao" enterkeyhint="done">
-<div style="display:flex;flex-direction:column;gap:8px"><span class="caption">App đã hiểu là:</span><div class="chips" id="parsed"><span class="caption">Gõ “mai”, “t6”, “15/12”, “9h”, #dự án, @nhãn, !cao.</span></div></div>
-<button class="btn primary">Thêm việc</button></form>`, (fd) => {
-    const text = String(fd.get('q') || '').trim();
-    if (!text) { $('input', dlg).focus(); return; }
-    const t = createFromQuick(text, defaults);
-    dlg.close();
-    commit();
-    if (t) toast(`Đã thêm “${t.title}”`, { action: { label: 'Mở', fn: () => openTask(t.id) } });
-  });
-  const inp = $('input', dlg);
-  if (defaults.due) $('#parsed', dlg).innerHTML = chipsFor({ due: defaults.due, labels: [], projectId: defaults.projectId });
-  inp.addEventListener('input', () => {
-    const p = parseQuick(inp.value, defaults);
-    $('#parsed', dlg).innerHTML = chipsFor(p) || '<span class="caption">Chưa có ngày, dự án hay nhãn.</span>';
-  });
-}
 function projectDialog(p, after) {
   const cur = p ? p.color : COLORS.find((c) => !projects().some((x) => x.color === c)) || 'c1';
   openDialog(`<form class="dlg"><h2>${p ? 'Sửa dự án' : 'Dự án mới'}</h2>
 <label style="display:flex;flex-direction:column;gap:8px;font:var(--type-label-m)">Tên dự án<input class="field" name="name" required maxlength="120" autofocus value="${p ? esc(p.name) : ''}" autocomplete="off"></label>
+<div class="dates"><label style="display:flex;flex-direction:column;gap:8px;font:var(--type-label-m)">Bắt đầu<input class="field" type="date" name="start" value="${p && p.start ? p.start : ''}"></label><label style="display:flex;flex-direction:column;gap:8px;font:var(--type-label-m)">Kết thúc<input class="field" type="date" name="end" value="${p && p.end ? p.end : ''}"></label></div>
+<p class="caption" style="margin-top:-8px">Không bắt buộc. Để trống nếu dự án không có thời hạn.</p>
 <fieldset style="border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:8px"><legend style="font:var(--type-label-m);padding:0;margin-bottom:8px">Màu</legend><div class="swatches">${COLORS.map((c, i) => `<label><input type="radio" name="color" value="${c}" ${c === cur ? 'checked' : ''} aria-label="Màu ${i + 1}"><span style="background:var(--${c})"></span></label>`).join('')}</div></fieldset>
 <p class="err" id="perr" hidden></p>
 <div class="actions"><button type="button" class="btn" data-close>Huỷ</button><button class="btn primary">${p ? 'Lưu' : 'Tạo dự án'}</button></div></form>`, (fd) => {
     const name = String(fd.get('name') || '').trim();
     if (!name) return;
     if (projects().some((x) => x !== p && norm(x.name) === norm(name))) { const e = $('#perr', dlg); e.hidden = false; e.textContent = 'Đã có dự án cùng tên.'; return; }
+    const start = String(fd.get('start') || '') || null, end = String(fd.get('end') || '') || null;
+    if (start && end && end < start) { const e = $('#perr', dlg); e.hidden = false; e.textContent = 'Ngày kết thúc phải sau ngày bắt đầu.'; return; }
     let target = p;
-    if (p) { p.name = name; p.color = fd.get('color'); touch(p); } else target = makeProject(name, fd.get('color'));
+    if (p) { p.name = name; p.color = fd.get('color'); } else target = makeProject(name, fd.get('color'));
+    target.start = start; target.end = end; touch(target);
     dlg.close();
     if (after) after(target); else { ui.projectId = target.id; commit(); go('du-an/' + target.id); }
   });
@@ -1090,9 +1050,9 @@ async function logout() {
 }
 
 const taskToRow = (t) => ({ id: t.id, project_id: t.projectId, title: t.title, notes: t.notes, due_date: t.due, due_time: t.time, remind_minutes: t.remind, priority: t.priority, status: t.status, labels: t.labels, subtasks: t.subtasks, sort_order: t.order, completed_at: t.completedAt, created_at: t.createdAt, deleted_at: t.deletedAt });
-const projToRow = (p) => ({ id: p.id, name: p.name, color: p.color, sort_order: p.order, created_at: p.createdAt, deleted_at: p.deletedAt });
+const projToRow = (p) => ({ id: p.id, name: p.name, color: p.color, start_date: p.start, end_date: p.end, sort_order: p.order, created_at: p.createdAt, deleted_at: p.deletedAt });
 const rowToTask = (r) => sanitizeTask({ id: r.id, projectId: r.project_id, title: r.title, notes: r.notes, due: r.due_date, time: r.due_time, remind: r.remind_minutes, priority: r.priority, status: r.status, labels: r.labels, subtasks: r.subtasks, order: r.sort_order, completedAt: r.completed_at, createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at });
-const rowToProj = (r) => sanitizeProject({ id: r.id, name: r.name, color: r.color, order: r.sort_order, createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at });
+const rowToProj = (r) => sanitizeProject({ id: r.id, name: r.name, color: r.color, start: r.start_date, end: r.end_date, order: r.sort_order, createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at });
 
 let syncing = null, syncTimer = 0;
 function scheduleSync(delay = 1500) {
@@ -1128,7 +1088,8 @@ async function push() {
   const ids = new Set(Object.keys(dirty));
   if (!ids.size) return;
   const ps = db.projects.filter((p) => ids.has(p.id));
-  const ts = db.tasks.filter((t) => ids.has(t.id));
+  const ts = db.tasks.filter((t) => ids.has(t.id) && t.title);
+  for (const t of db.tasks) if (ids.has(t.id) && !t.title) ids.delete(t.id);
   const known = new Set(db.projects.map((p) => p.id));
   const hdr = { Prefer: 'resolution=merge-duplicates,return=minimal' };
   for (let i = 0; i < ps.length; i += 200) await api('/rest/v1/projects?on_conflict=id', { method: 'POST', body: ps.slice(i, i + 200).map(projToRow), headers: hdr });
@@ -1161,6 +1122,7 @@ async function pull() {
 
 /* ------------------------------------------------------------------ open / detail edits */
 function openTask(id) {
+  if (ui.selId !== id) dropDraft(ui.selId);
   ui.selId = id;
   render();
   const ta = $('#detail [data-field="title"]');
@@ -1168,6 +1130,7 @@ function openTask(id) {
 }
 function closeDetail() {
   const id = ui.selId;
+  dropDraft(id);
   ui.selId = null;
   render();
   const back = id && document.querySelector(`[data-key="row-${CSS.escape(id)}"]`);
@@ -1311,8 +1274,8 @@ document.addEventListener('click', async (e) => {
     case 'toggle': toggleTask(id); break;
     case 'open': if (a.tagName === 'BUTTON') { e.stopPropagation(); openTask(id); } break;
     case 'close': closeDetail(); break;
-    case 'add': addDialog(ui.view === 'du-an' && ui.projectId ? { projectId: ui.projectId } : ui.view === 'lich' ? { due: ui.calDay } : {}); break;
-    case 'add-day': addDialog({ due: a.dataset.day }); break;
+    case 'add': newTask(addDefaults()); break;
+    case 'add-day': newTask({ due: a.dataset.day }); break;
     case 'set': {
       const task = taskById(ui.selId); if (!task) break;
       const f = a.dataset.field, v = a.dataset.value;
@@ -1330,7 +1293,7 @@ document.addEventListener('click', async (e) => {
     case 'proj-new': projectDialog(null); break;
     case 'proj-menu': {
       e.stopPropagation();
-      openMenu(`<button class="item" role="menuitem" data-act="proj-edit" data-id="${id}">Sửa tên và màu</button><button class="item danger" role="menuitem" data-act="proj-del" data-id="${id}">Xoá dự án</button>`, a);
+      openMenu(`<button class="item" role="menuitem" data-act="proj-edit" data-id="${id}">Sửa tên, thời gian và màu</button><button class="item danger" role="menuitem" data-act="proj-del" data-id="${id}">Xoá dự án</button>`, a);
       break;
     }
     case 'proj-edit': closeMenu(); projectDialog(projById(id)); break;
@@ -1389,7 +1352,7 @@ document.addEventListener('submit', (e) => {
     const inp = f.elements.q;
     const text = inp.value.trim(); if (!text) return;
     const k = f.dataset.quick;
-    const t = createFromQuick(text, k === 'project' ? { projectId: ui.projectId } : k === 'today' ? { due: todayStr() } : {});
+    const t = createTask(text.slice(0, 500), k === 'project' ? { projectId: ui.projectId } : k === 'today' ? { due: todayStr() } : {});
     inp.value = '';
     commit();
     if (t) toast(`Đã thêm “${t.title}”`, { action: { label: 'Mở', fn: () => openTask(t.id) } });
@@ -1444,7 +1407,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (typing || e.ctrlKey || e.metaKey || e.altKey || dlg.open) return;
   if (e.key === '/') { e.preventDefault(); focusSearch(); }
-  else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); addDialog(ui.view === 'du-an' && ui.projectId ? { projectId: ui.projectId } : {}); }
+  else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); newTask(addDefaults()); }
   else if (/^[1-6]$/.test(e.key)) go(VIEWS[+e.key - 1].id);
 });
 function focusSearch() {
@@ -1505,4 +1468,4 @@ setInterval(() => { if (todayStr() !== lastDay) { lastDay = todayStr(); render()
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-window.targit = { db: () => db, parseQuick, ui };
+window.targit = { db: () => db, ui };

@@ -192,10 +192,13 @@ body.dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
 .detail-title textarea:hover{border-color:var(--border-default)}
 .form-grid{display:grid;grid-template-columns:68px minmax(0,1fr);gap:var(--space-3) var(--space-3);align-items:center}
 .form-grid>.lbl{font:var(--type-body-s);color:var(--text-secondary)}
-.pair{display:flex;gap:var(--space-2);min-width:0}
-.pair .field:first-child{flex:1}
+.pair{display:flex;flex-wrap:wrap;gap:var(--space-2);min-width:0}
+.pair .field:first-child{flex:1 1 140px}
 .pair .field{padding:0 8px}
-.pair .field:last-child{width:128px;flex:none}
+.pair .field:last-child{flex:1 1 132px;width:auto}
+.dates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2)}
+.dates .field{padding:0 10px}
+.range-bars{display:grid;justify-content:start;grid-template-columns:auto minmax(80px,200px);gap:6px var(--space-3);align-items:center;margin-top:var(--space-2)}
 .with-dot{display:flex;align-items:center;gap:var(--space-2);min-width:0}
 .with-dot .dot{margin:0}
 .block-label{font:var(--type-label-m);display:flex;justify-content:space-between;gap:var(--space-2);margin-bottom:var(--space-2)}
