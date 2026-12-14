@@ -1,0 +1,21 @@
+{
+  "name": "Targit",
+  "short_name": "Targit",
+  "description": "Quản lý việc cá nhân gọn, tối giản, chạy cả trên máy tính lẫn điện thoại.",
+  "lang": "vi",
+  "start_url": "./#/hom-nay",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FFFFFF",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Hôm nay", "url": "./#/hom-nay" },
+    { "name": "Tổng quan", "url": "./#/tong-quan" }
+  ]
+}
