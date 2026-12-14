@@ -15,6 +15,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://ihejbrqajxbmybwydwob.supabase.co" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap">
@@ -196,6 +197,10 @@ body.dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
 .pair .field:first-child{flex:1 1 140px}
 .pair .field{padding:0 8px}
 .pair .field:last-child{flex:1 1 132px;width:auto}
+.qd{display:flex;flex-wrap:wrap;gap:6px;margin-top:-6px}
+.qd button{min-height:var(--size-touch);padding:0 var(--space-3);border:0;border-radius:var(--radius-full);background:var(--surface-secondary);font:var(--type-label-m);color:var(--text-primary);white-space:nowrap}
+.qd button:hover{background:var(--surface-tertiary)}
+.qd button[aria-pressed="true"]{background:var(--action-primary);color:var(--action-on-primary)}
 .dates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2)}
 .dates .field{padding:0 10px}
 .range-bars{display:grid;justify-content:start;grid-template-columns:auto minmax(80px,200px);gap:6px var(--space-3);align-items:center;margin-top:var(--space-2)}

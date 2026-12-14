@@ -616,6 +616,7 @@ function detailHtml(t) {
 <textarea rows="1" data-field="title" data-key="d-title" aria-label="Tên việc" placeholder="Tên việc">${esc(t.title)}</textarea></div>
 <div class="form-grid">
 <label class="lbl" for="d-due">Hạn</label><div class="pair"><input class="field" type="date" id="d-due" data-field="due" data-key="d-due" value="${t.due || ''}"><input class="field" type="time" data-field="time" data-key="d-time" aria-label="Giờ" value="${t.time || ''}" ${t.due ? '' : 'disabled'}></div>
+<span></span><div class="qd" role="group" aria-label="Chọn nhanh hạn">${[['today', 'Hôm nay'], ['tomorrow', 'Ngày mai'], ['monday', 'Thứ hai tới']].map(([k, l]) => `<button type="button" data-act="due-quick" data-when="${k}" aria-pressed="${t.due === quickDue(k)}">${l}</button>`).join('')}<button type="button" data-act="due-quick" data-when="none" ${t.due ? '' : 'hidden'}>Bỏ hạn</button></div>
 <label class="lbl" for="d-remind">Nhắc</label><select class="field" id="d-remind" data-field="remind" data-key="d-remind" ${t.time ? '' : 'disabled'}>${REMIND.map(([v, l]) => `<option value="${v ?? ''}" ${t.remind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
 <span class="lbl">Ưu tiên</span>${seg('priority', [['low', '↓ Thấp'], ['normal', 'Thường'], ['high', '↑ Cao']], t.priority)}
 <label class="lbl" for="d-proj">Dự án</label><div class="with-dot"><span class="dot${p ? '' : ' none'}" ${p ? `style="background:${colorVar(p.color)}"` : ''}></span><select class="field" id="d-proj" data-field="projectId" data-key="d-proj"><option value="">Không dự án</option>${projects().map((x) => `<option value="${x.id}" ${x.id === t.projectId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="__new">+ Dự án mới…</option></select></div>
@@ -1159,13 +1160,42 @@ function renderMainOnly() {
   render({ keepDetail: true });
   window.scrollTo(0, y);
 }
+function syncDueControls(t) {
+  const time = $('#detail [data-field="time"]'), remind = $('#detail [data-field="remind"]');
+  if (time) { time.disabled = !t.due; if (!t.due) time.value = ''; }
+  if (remind) { remind.disabled = !t.time; remind.value = t.remind == null ? '' : String(t.remind); }
+  const clear = $('#detail [data-act="due-quick"][data-when="none"]');
+  if (clear) clear.hidden = !t.due;
+}
+function quickDue(when) {
+  const now = new Date();
+  if (when === 'today') return todayStr();
+  if (when === 'tomorrow') return ymd(addDays(now, 1));
+  if (when === 'monday') return ymd(addDays(mondayOf(now), 7));
+  return null;
+}
 function onDetailChange(e) {
   const el = e.target;
   const t = taskById(ui.selId); if (!t) return;
   const f = el.dataset.field;
-  if (f === 'due') { t.due = el.value || null; if (!t.due) { t.time = null; t.remind = null; } }
-  else if (f === 'time') { t.time = el.value || null; if (t.time && t.remind == null) t.remind = 15; if (!t.time) t.remind = null; }
-  else if (f === 'remind') t.remind = el.value === '' ? null : +el.value;
+  if (f === 'due' || f === 'time') {
+    // Chrome fires change on every typed segment ("0002" while typing a year): ignore partial dates and
+    // never rebuild the panel here, or the field loses the digits being typed.
+    if (f === 'due') {
+      if (el.value && !/^(19|20|21)\d{2}-/.test(el.value)) return;
+      t.due = el.value || null;
+      if (!t.due) { t.time = null; t.remind = null; }
+    } else {
+      t.time = el.value || null;
+      if (t.time && t.remind == null) t.remind = 15;
+      if (!t.time) t.remind = null;
+    }
+    touch(t); save(); scheduleSync();
+    syncDueControls(t);
+    renderMainOnly();
+    return;
+  }
+  if (f === 'remind') t.remind = el.value === '' ? null : +el.value;
   else if (f === 'projectId') {
     if (el.value === '__new') { el.value = t.projectId || ''; projectDialog(null, (p) => { t.projectId = p.id; touch(t); commit(); }); return; }
     t.projectId = el.value || null;
@@ -1280,6 +1310,12 @@ document.addEventListener('click', async (e) => {
       if (f === 'status') { if (v === 'done') setDone(task, true); else { task.status = v; task.completedAt = null; touch(task); } }
       else { task[f] = v; touch(task); }
       commit(); break;
+    }
+    case 'due-quick': {
+      const task = taskById(ui.selId); if (!task) break;
+      task.due = quickDue(a.dataset.when);
+      if (!task.due) { task.time = null; task.remind = null; }
+      touch(task); commit(); break;
     }
     case 'label-del': { const task = taskById(ui.selId); task.labels = task.labels.filter((l) => l !== a.dataset.label); touch(task); commit(); break; }
     case 'sub-toggle': { const task = taskById(ui.selId); const s = task.subtasks.find((x) => x.id === a.dataset.sub); s.done = !s.done; touch(task); commit(); break; }
@@ -1465,5 +1501,18 @@ let lastDay = todayStr();
 setInterval(() => { if (todayStr() !== lastDay) { lastDay = todayStr(); render(); } }, 60000);
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
+  // sw.js serves the cached app at once and fetches the new one in the background; offer a reload when it changed.
+  let offered = false;
+  const checkUpdate = async () => {
+    if (offered || !('caches' in window)) return;
+    const marker = new URL('__updated', location.href.split('#')[0].replace(/[^/]*$/, '')).href;
+    if (!(await caches.match(marker))) return;
+    offered = true;
+    for (const k of await caches.keys()) (await caches.open(k)).delete(marker);
+    toast('Targit có bản mới.', { action: { label: 'Tải lại', fn: () => location.reload() } });
+  };
+  navigator.serviceWorker.addEventListener('message', (e) => { if (e.data === 'targit-updated') checkUpdate(); });
+  setTimeout(checkUpdate, 2500);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
 }
 window.targit = { db: () => db, ui };
