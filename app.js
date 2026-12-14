@@ -637,7 +637,7 @@ function navHtml(phone) {
   }
   return VIEWS.map((v) => `<a class="tab" href="#/${v.id}" ${cur === v.id ? 'aria-current="page"' : ''}>${v.label}</a>`).join('');
 }
-function render() {
+function render({ keepDetail = false } = {}) {
   const active = document.activeElement;
   const key = active && active.dataset ? active.dataset.key : null;
   const val = key && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') ? { v: active.value, s: active.selectionStart, e: active.selectionEnd } : null;
@@ -657,7 +657,7 @@ function render() {
   const panel = $('#detail');
   if (ui.selId) {
     panel.hidden = false;
-    panel.innerHTML = detailHtml(t);
+    if (!keepDetail || !panel.innerHTML) panel.innerHTML = detailHtml(t);
     $('#layout').classList.toggle('with-detail', true);
     $('#scrim').hidden = isWide() || isPhone();
   } else {
@@ -677,7 +677,7 @@ function render() {
       if (val && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && el.value !== val.v && !el.dataset.field) {
         el.value = val.v;
       }
-      if (val && el.setSelectionRange && /^(text|search|)$/.test(el.type || '')) { try { el.setSelectionRange(val.s, val.e); } catch { /* ignore */ } }
+      if (val && el.setSelectionRange && /^(text|search|textarea|)$/.test(el.type || '')) { try { el.setSelectionRange(val.s, val.e); } catch { /* ignore */ } }
     }
   }
 }
@@ -1153,14 +1153,11 @@ function onDetailInput(e) {
     if (s && el.value.trim()) { s.title = el.value.trim().slice(0, 300); touch(t); save(); scheduleSync(); }
   }
 }
+// Refresh the lists behind the detail panel without touching the field being typed in.
 function renderMainOnly() {
   const y = scrollY;
-  const keep = ui.selId;
-  const panelHtml = $('#detail').innerHTML;
-  render();
-  if (keep) { /* detail re-rendered with same data; restore scroll only */ }
+  render({ keepDetail: true });
   window.scrollTo(0, y);
-  void panelHtml;
 }
 function onDetailChange(e) {
   const el = e.target;
