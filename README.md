@@ -18,7 +18,7 @@ Quản lý việc cá nhân, gọn và tối giản. Chạy trên trình duyệt
   - `#Dự án`, `@nhãn`, `!cao` / `!thấp`
 - **Nhắc việc** trong app, kèm thông báo của trình duyệt nếu được cho phép (khi app đang mở).
 - **Xuất / Nhập JSON** (gộp vào hoặc thay toàn bộ).
-- **Đồng bộ giữa các máy** (tuỳ chọn): đăng nhập bằng email, không cần mật khẩu.
+- **Đồng bộ giữa các máy** (tuỳ chọn): tài khoản bằng email và mật khẩu, có quên mật khẩu.
 
 ## Phím tắt
 
