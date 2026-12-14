@@ -814,7 +814,7 @@ function appMenu() {
   const perm = 'Notification' in window ? Notification.permission : 'unsupported';
   const acct = session
     ? `<div class="acct"><span class="caption">Đồng bộ với tài khoản</span><strong>${esc(session.user?.email || '')}</strong><span class="caption">${esc(syncLabel())}</span></div><button class="item" role="menuitem" data-act="sync-now">Đồng bộ ngay</button><button class="item" role="menuitem" data-act="logout">Đăng xuất</button>`
-    : `<button class="item" role="menuitem" data-act="login">Đăng nhập để đồng bộ giữa các máy</button>`;
+    : `<button class="item" role="menuitem" data-act="login">Đăng nhập</button>`;
   openMenu(`${acct}<div class="sep"></div>
 ${perm === 'default' ? '<button class="item" role="menuitem" data-act="notify">Bật thông báo nhắc việc</button>' : ''}
 ${perm === 'denied' ? '<div class="meta">Thông báo đang bị chặn trong cài đặt trình duyệt. Nhắc việc vẫn hiện trong app.</div>' : ''}
