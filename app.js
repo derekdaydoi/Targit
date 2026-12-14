@@ -813,7 +813,7 @@ function closeMenu() {
 function appMenu() {
   const perm = 'Notification' in window ? Notification.permission : 'unsupported';
   const acct = session
-    ? `<div class="acct"><span class="caption">Đồng bộ với tài khoản</span><strong>${esc(session.user?.email || '')}</strong><span class="caption">${esc(syncLabel())}</span></div><button class="item" role="menuitem" data-act="sync-now">Đồng bộ ngay</button><button class="item" role="menuitem" data-act="logout">Đăng xuất</button>`
+    ? `<div class="acct"><span class="caption">Đồng bộ với tài khoản</span><strong>${esc(session.user?.email || '')}</strong><span class="caption">${esc(syncLabel())}</span></div><button class="item" role="menuitem" data-act="sync-now">Đồng bộ ngay</button><button class="item" role="menuitem" data-act="password">Đổi mật khẩu</button><button class="item" role="menuitem" data-act="logout">Đăng xuất</button>`
     : `<button class="item" role="menuitem" data-act="login">Đăng nhập</button>`;
   openMenu(`${acct}<div class="sep"></div>
 ${perm === 'default' ? '<button class="item" role="menuitem" data-act="notify">Bật thông báo nhắc việc</button>' : ''}
@@ -971,14 +971,7 @@ function toSession(s) {
   return { access_token: s.access_token, refresh_token: s.refresh_token, expires_at: s.expires_at || Math.floor(Date.now() / 1000) + (s.expires_in || 3600), user: { id: s.user?.id, email: s.user?.email } };
 }
 const redirectUrl = () => location.origin + location.pathname;
-async function sendCode(email) {
-  await api('/auth/v1/otp?redirect_to=' + encodeURIComponent(redirectUrl()), { method: 'POST', body: { email, create_user: true }, token: '-' });
-}
-async function verifyCode(email, code) {
-  const s = await api('/auth/v1/verify', { method: 'POST', body: { type: 'email', email, token: code }, token: '-' });
-  await afterLogin(toSession(s));
-}
-async function afterLogin(s) {
+async function afterLogin(s, quiet) {
   setSession(s);
   if (db.meta.userId && db.meta.userId !== s.user.id) {
     db = emptyDb();
@@ -991,42 +984,103 @@ async function afterLogin(s) {
   save();
   render();
   await sync();
-  toast(`Đã đăng nhập ${s.user.email}. Dữ liệu sẽ đồng bộ giữa các máy.`);
+  if (!quiet) toast(`Đã đăng nhập ${s.user.email}. Dữ liệu sẽ đồng bộ giữa các máy.`);
 }
 async function handleAuthRedirect() {
   const h = location.hash.slice(1);
   if (!h.includes('access_token=') && !h.includes('error_description=')) return false;
   const q = new URLSearchParams(h.replace(/^\/?/, ''));
   history.replaceState(null, '', location.pathname + '#/hom-nay');
-  if (q.get('error_description')) { toast('Đăng nhập không thành công: ' + q.get('error_description'), { kind: 'error' }); return true; }
+  if (q.get('error_description')) { toast('Link không dùng được: ' + (/expired/i.test(q.get('error_description')) ? 'đã hết hạn. Hãy yêu cầu link mới.' : q.get('error_description')), { kind: 'error' }); return true; }
   try {
     const token = q.get('access_token');
     const user = await api('/auth/v1/user', { token });
-    await afterLogin(toSession({ access_token: token, refresh_token: q.get('refresh_token'), expires_in: +q.get('expires_in') || 3600, expires_at: +q.get('expires_at') || 0, user }));
+    const recovery = q.get('type') === 'recovery';
+    await afterLogin(toSession({ access_token: token, refresh_token: q.get('refresh_token'), expires_in: +q.get('expires_in') || 3600, expires_at: +q.get('expires_at') || 0, user }), recovery);
+    if (recovery) passwordDialog(true);
+    else if (q.get('type') === 'signup') toast('Đã xác nhận email. Bạn đã đăng nhập.');
   } catch (e) { toast('Đăng nhập không thành công: ' + e.message, { kind: 'error' }); }
   return true;
 }
-function loginDialog() {
-  let email = '';
-  const step1 = () => openDialog(`<form class="dlg"><h2>Đăng nhập để đồng bộ</h2><p>Nhập email. Targit gửi mã 6 số, không cần mật khẩu. Dữ liệu đang có trên máy này sẽ được đưa lên tài khoản.</p>
-<label style="display:flex;flex-direction:column;gap:8px;font:var(--type-label-m)">Email<input class="field" type="email" name="email" required autocomplete="email" autofocus value="${esc(email)}"></label>
-<p class="err" id="lerr" hidden></p><div class="actions"><button type="button" class="btn" data-close>Huỷ</button><button class="btn primary">Gửi mã</button></div></form>`, async (fd, form) => {
-    email = String(fd.get('email') || '').trim();
-    const btn = $('.btn.primary', form); btn.disabled = true; btn.textContent = 'Đang gửi…';
-    try { await sendCode(email); step2(); } catch (e) { showErr(e); btn.disabled = false; btn.textContent = 'Gửi mã'; }
-  });
-  const step2 = () => openDialog(`<form class="dlg"><h2>Nhập mã đăng nhập</h2><p>Đã gửi tới ${esc(email)}. Mở email, nhập mã 6 số bên dưới hoặc bấm link trong email trên chính máy này.</p>
-<label style="display:flex;flex-direction:column;gap:8px;font:var(--type-label-m)">Mã 6 số<input class="field" name="code" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,8}" maxlength="8" autofocus></label>
-<p class="err" id="lerr" hidden></p><div class="actions"><button type="button" class="btn" data-back>Đổi email</button><button class="btn primary">Đăng nhập</button></div></form>`, async (fd, form) => {
-    const btn = $('.btn.primary', form); btn.disabled = true; btn.textContent = 'Đang kiểm tra…';
-    try { await verifyCode(email, String(fd.get('code')).trim()); dlg.close(); } catch (e) { showErr(e); btn.disabled = false; btn.textContent = 'Đăng nhập'; }
-  });
-  const showErr = (e) => {
-    const el = $('#lerr', dlg); if (!el) return; el.hidden = false;
-    el.textContent = e.status === 429 ? 'Gửi quá nhiều lần. Đợi vài phút rồi thử lại.' : /expired|invalid/i.test(e.message) ? 'Mã không đúng hoặc đã hết hạn.' : !navigator.onLine ? 'Không có mạng. Kiểm tra kết nối rồi thử lại.' : 'Không thực hiện được: ' + e.message;
+function authError(e) {
+  const m = e.message || '';
+  if (m === '__mismatch') return 'Hai mật khẩu không khớp.';
+  if (e.status === 429 || /rate limit|too many/i.test(m)) return 'Thử quá nhiều lần. Đợi vài phút rồi thử lại.';
+  if (/invalid login credentials|invalid_credentials/i.test(m)) return 'Email hoặc mật khẩu không đúng.';
+  if (/not confirmed/i.test(m)) return 'Email chưa được xác nhận. Mở mail xác nhận của Targit rồi thử lại.';
+  if (/already registered|already exists/i.test(m)) return 'Email này đã có tài khoản. Hãy đăng nhập.';
+  if (/password/i.test(m) && /least|short|weak|characters/i.test(m)) return 'Mật khẩu quá yếu. Dùng ít nhất 8 ký tự.';
+  if (/same.*password|different from the old/i.test(m)) return 'Mật khẩu mới phải khác mật khẩu cũ.';
+  if (/valid email|invalid.*email/i.test(m)) return 'Email không hợp lệ.';
+  if (!navigator.onLine) return 'Không có mạng. Kiểm tra kết nối rồi thử lại.';
+  return 'Không thực hiện được: ' + m;
+}
+const fieldHtml = (label, attrs) => `<label style="display:flex;flex-direction:column;gap:8px;font:var(--type-label-m)">${label}<input class="field" ${attrs}></label>`;
+const pwHtml = (label, name, auto, extra = '') => `<div style="display:flex;flex-direction:column;gap:8px"><div style="display:flex;justify-content:space-between;align-items:center;font:var(--type-label-m);min-height:24px"><label for="pw-${name}">${label}</label>${name === 'password' ? '<button type="button" class="link-btn" style="min-height:32px" data-showpw aria-pressed="false">Hiện</button>' : ''}</div><input class="field" type="password" id="pw-${name}" name="${name}" required minlength="8" maxlength="72" autocomplete="${auto}" ${extra}></div>`;
+function bindAuthDialog(onLink) {
+  const show = $('[data-showpw]', dlg);
+  if (show) show.onclick = () => {
+    const on = show.getAttribute('aria-pressed') !== 'true';
+    show.setAttribute('aria-pressed', String(on)); show.textContent = on ? 'Ẩn' : 'Hiện';
+    $$('input[name^="password"]', dlg).forEach((i) => { i.type = on ? 'text' : 'password'; });
   };
-  dlg.addEventListener('click', (e) => { if (e.target.closest('[data-back]')) step1(); });
-  step1();
+  $$('[data-go]', dlg).forEach((b) => { b.onclick = () => onLink(b.dataset.go); });
+}
+async function runAuth(form, busy, fn) {
+  const btn = $('.btn.primary', form), label = btn.textContent, err = $('#lerr', dlg);
+  btn.disabled = true; btn.textContent = busy; err.hidden = true;
+  try { await fn(); } catch (e) { err.hidden = false; err.textContent = authError(e); btn.disabled = false; btn.textContent = label; }
+}
+function loginDialog(mode = 'login', email = '') {
+  const go = (m) => { const v = $('input[name="email"]', dlg); loginDialog(m, v ? v.value.trim() : email); };
+  const emailField = fieldHtml('Email', `type="email" name="email" required autocomplete="email" value="${esc(email)}" ${email ? '' : 'autofocus'}`);
+  const pwFocus = email ? 'autofocus' : '';
+  if (mode === 'login') {
+    openDialog(`<form class="dlg"><h2>Đăng nhập</h2><p>Đăng nhập để đồng bộ việc giữa các máy. Việc đang có trên máy này sẽ được đưa lên tài khoản.</p>
+${emailField}${pwHtml('Mật khẩu', 'password', 'current-password', pwFocus)}
+<div><button type="button" class="link-btn" style="padding:0" data-go="forgot">Quên mật khẩu?</button></div>
+<p class="err" id="lerr" hidden></p><div class="actions"><button type="button" class="btn" data-close>Huỷ</button><button class="btn primary">Đăng nhập</button></div>
+<p style="text-align:center">Chưa có tài khoản? <button type="button" class="link-btn" data-go="signup">Tạo tài khoản</button></p></form>`, (fd, form) => runAuth(form, 'Đang đăng nhập…', async () => {
+      const s = await api('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: String(fd.get('email')).trim(), password: String(fd.get('password')) }, token: '-' });
+      dlg.close();
+      await afterLogin(toSession(s));
+    }));
+  } else if (mode === 'signup') {
+    openDialog(`<form class="dlg"><h2>Tạo tài khoản</h2><p>Mật khẩu ít nhất 8 ký tự. Targit gửi một mail để xác nhận email của bạn.</p>
+${emailField}${pwHtml('Mật khẩu', 'password', 'new-password', pwFocus)}${pwHtml('Nhập lại mật khẩu', 'password2', 'new-password')}
+<p class="err" id="lerr" hidden></p><div class="actions"><button type="button" class="btn" data-close>Huỷ</button><button class="btn primary">Tạo tài khoản</button></div>
+<p style="text-align:center">Đã có tài khoản? <button type="button" class="link-btn" data-go="login">Đăng nhập</button></p></form>`, (fd, form) => runAuth(form, 'Đang tạo…', async () => {
+      const em = String(fd.get('email')).trim(), pw = String(fd.get('password'));
+      if (pw !== String(fd.get('password2'))) throw new Error('__mismatch');
+      const r = await api('/auth/v1/signup?redirect_to=' + encodeURIComponent(redirectUrl()), { method: 'POST', body: { email: em, password: pw }, token: '-' });
+      if (r && r.access_token) { dlg.close(); await afterLogin(toSession(r)); return; }
+      if (r && Array.isArray(r.identities) && !r.identities.length) throw new Error('already registered');
+      infoDialog('Kiểm tra email', `Targit đã gửi mail xác nhận tới ${esc(em)}. Bấm link trong mail để kích hoạt tài khoản, sau đó đăng nhập bằng mật khẩu vừa tạo.`, () => loginDialog('login', em));
+    }));
+  } else {
+    openDialog(`<form class="dlg"><h2>Quên mật khẩu</h2><p>Nhập email của tài khoản. Targit gửi link để bạn đặt mật khẩu mới.</p>
+${emailField}<p class="err" id="lerr" hidden></p><div class="actions"><button type="button" class="btn" data-go="login">Quay lại</button><button class="btn primary">Gửi link</button></div></form>`, (fd, form) => runAuth(form, 'Đang gửi…', async () => {
+      const em = String(fd.get('email')).trim();
+      await api('/auth/v1/recover?redirect_to=' + encodeURIComponent(redirectUrl()), { method: 'POST', body: { email: em }, token: '-' });
+      infoDialog('Kiểm tra email', `Nếu ${esc(em)} có tài khoản Targit, bạn sẽ nhận được link đặt lại mật khẩu. Mở link trên máy muốn dùng.`, () => loginDialog('login', em));
+    }));
+  }
+  bindAuthDialog(go);
+}
+function infoDialog(title, body, next) {
+  openDialog(`<form class="dlg"><h2>${title}</h2><p>${body}</p><div class="actions"><button class="btn primary">Đã hiểu</button></div></form>`, () => { dlg.close(); if (next) next(); });
+}
+function passwordDialog(fromReset) {
+  openDialog(`<form class="dlg"><h2>${fromReset ? 'Đặt mật khẩu mới' : 'Đổi mật khẩu'}</h2><p>${fromReset ? 'Bạn đã đăng nhập qua link. Đặt mật khẩu mới để lần sau đăng nhập.' : 'Mật khẩu mới dùng cho mọi máy.'}</p>
+${pwHtml('Mật khẩu mới', 'password', 'new-password', 'autofocus')}${pwHtml('Nhập lại mật khẩu mới', 'password2', 'new-password')}
+<p class="err" id="lerr" hidden></p><div class="actions"><button type="button" class="btn" data-close>${fromReset ? 'Để sau' : 'Huỷ'}</button><button class="btn primary">Lưu mật khẩu</button></div></form>`, (fd, form) => runAuth(form, 'Đang lưu…', async () => {
+    const pw = String(fd.get('password'));
+    if (pw !== String(fd.get('password2'))) throw new Error('__mismatch');
+    await api('/auth/v1/user', { method: 'PUT', body: { password: pw } });
+    dlg.close();
+    toast('Đã lưu mật khẩu mới');
+  }));
+  bindAuthDialog(() => {});
 }
 async function logout() {
   const ok = await confirmDialog({ title: 'Đăng xuất?', body: 'Việc vẫn ở lại trên máy này. Thay đổi mới sẽ không đồng bộ cho tới khi bạn đăng nhập lại.', ok: 'Đăng xuất' });
@@ -1305,6 +1359,7 @@ document.addEventListener('click', async (e) => {
     }
     case 'login': closeMenu(); loginDialog(); break;
     case 'logout': closeMenu(); logout(); break;
+    case 'password': closeMenu(); passwordDialog(false); break;
     case 'sync-now': closeMenu(); await sync(); toast(ui.sync === 'error' ? 'Lỗi đồng bộ: ' + ui.syncMsg : 'Đã đồng bộ', ui.sync === 'error' ? { kind: 'error' } : {}); break;
     case 'notify': closeMenu(); try { const r = await Notification.requestPermission(); toast(r === 'granted' ? 'Đã bật thông báo nhắc việc' : 'Thông báo chưa được bật. Nhắc việc vẫn hiện trong app.'); } catch { /* ignore */ } break;
     case 'export': closeMenu(); exportJson(); break;
